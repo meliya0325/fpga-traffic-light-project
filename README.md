@@ -2,7 +2,7 @@
 
 **Course:** EE2003 Digital Design Laboratory (Academic Year 2026–2027)  
 **Target Board:** Digilent Basys 3 (Xilinx Artix-7 FPGA)  
-**Project Team:** Muhammed Çelik (150724029), Zeynep İstif (150724022), Öykü Bildirici (150725062), Meliha Uçar (150724058)
+**Project Team:** Muhammed Çelik, Zeynep İstif, Öykü Bildirici, Meliha Uçar
 
 ## Directory Structure
 
