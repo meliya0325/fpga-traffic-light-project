@@ -5,10 +5,11 @@
 --                    + bu dosya  (gercek tick/sensor/LCD dosyalarini EKLEMEYIN)
 --
 -- Buzzer = pinled(10)
---   Arac yok / KIRMIZI : sessiz
+--   Arac yok           : sessiz
+--   KIRMIZI            : surekli 2 kHz ton
 --   SARI               : 125 ms sessiz, 125 ms 2 kHz ton (kesik kesik)
---   YESIL              : surekli 2 kHz ton
--- Yaklasik 0.27 s simule edilir.
+--   YESIL              : sessiz
+-- Yaklasik 0.41 s simule edilir.
 -- ============================================================================
 library IEEE;
 use IEEE.STD_LOGIC_1164.ALL;
@@ -41,14 +42,14 @@ architecture sim of tb_buzzer is
     signal lamp : LAMP_TYPE;
 
     signal buzzer      : STD_LOGIC;
-    signal pulse_count : INTEGER := 0;           -- yukselen kenar sayisi
+    signal pulse_count : INTEGER := 0;
     signal tone_period : TIME := 0 ns;
     signal tone_high   : TIME := 0 ns;
 
 begin
 
     clk <= not clk after CLK_PERIOD / 2 when not sim_done else '0';
-    SDA <= 'H';                                  -- pull-up direncleri
+    SDA <= 'H';
     SCL <= 'H';
 
     dut : entity work.switch_led
@@ -96,7 +97,6 @@ begin
         variable p0             : INTEGER;
         variable t_reset        : TIME;
 
-        -- Her kontrol PASS/FAIL olarak konsola yazilir
         procedure check(ok : BOOLEAN; msg : STRING) is
         begin
             n_test := n_test + 1;
@@ -108,7 +108,6 @@ begin
             end if;
         end procedure;
 
-        -- "1 saniye gecti"
         procedure tick is
         begin
             wait until falling_edge(clk);
@@ -125,6 +124,21 @@ begin
             wait for d;
             check(pulse_count = first and buzzer = '0', msg);
         end procedure;
+
+        -- Continuous 2 kHz tone: ~20 pulses in 10 ms, 50% duty cycle
+        procedure expect_tone(name : STRING) is
+            variable first : INTEGER;
+        begin
+            wait for 1100 us;
+            first := pulse_count;
+            wait for 10 ms;
+            check(pulse_count - first >= 19 and pulse_count - first <= 21,
+                  name & ": " & INTEGER'image(pulse_count - first)
+                  & " pulses in 10 ms (expected ~20)");
+            check(tone_period = 500 us, name & ": tone period "
+                  & INTEGER'image(tone_period / 1 us) & " us (2 kHz)");
+            check(tone_high = 250 us, name & ": 50% duty cycle");
+        end procedure;
     begin
         wait for 100 ns;
         wait until falling_edge(clk);
@@ -133,10 +147,11 @@ begin
 
         expect_silence(2 ms, "silent when no vehicle");
 
+        ------------------------------------------------------------------ RED
         echo_pin <= '1';
         wait for 100 ns;
         check(lamp = RED, "RED light ON");
-        expect_silence(2 ms, "silent during RED");
+        expect_tone("RED");
 
         ------------------------------------------------------------------ YELLOW
         for i in 1 to 6 loop
@@ -159,25 +174,26 @@ begin
         expect_silence(5 ms, "YELLOW: silent again after beep");
 
         ------------------------------------------------------------------ GREEN
-        -- Periodic beep is in silent half; GREEN should play continuously
         for i in 1 to 3 loop
             tick;
         end loop;
         check(lamp = GREEN, "GREEN light ON");
-        wait for 1100 us;
-        p0 := pulse_count;
-        wait for 10 ms;
-        check(pulse_count - p0 >= 19 and pulse_count - p0 <= 21,
-              "GREEN: " & INTEGER'image(pulse_count - p0)
-              & " pulses in 10 ms (expected ~20)");
-        check(tone_period = 500 us, "GREEN: tone period "
-              & INTEGER'image(tone_period / 1 us) & " us (2 kHz)");
-        check(tone_high = 250 us, "GREEN: 50% duty cycle");
+        -- 250-375 ms is the silent half of the beep, 375-500 ms is the tone half.
+        -- Listen until 390 ms so that a beeping GREEN is also caught.
+        expect_silence(t_reset + 390 ms - now, "GREEN: silent (beep half included)");
+
+        ------------------------------------------------------------------ RED again
+        for i in 1 to 100 loop
+            exit when lamp = RED;
+            tick;
+        end loop;
+        check(lamp = RED, "RED light ON again after GREEN");
+        expect_tone("RED (2nd cycle)");
 
         ------------------------------------------------------------------ Vehicle left
         echo_pin <= '0';
         wait for (HOLD_CYCLES + 10) * CLK_PERIOD;
-        expect_silence(2 ms, "muted when vehicle left");
+        expect_silence(2 ms, "muted when vehicle left during RED");
 
         if n_fail = 0 then
             report "===== BUZZER: ALL TESTS PASSED (" & INTEGER'image(n_test) & " checks) =====" severity note;
